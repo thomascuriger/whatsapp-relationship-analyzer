@@ -15,6 +15,7 @@ STATIC = Path(__file__).parent / "static"
 
 def create_app(db_path: str | Path, tz: str = "Europe/Zurich") -> Flask:
     app = Flask(__name__, static_folder=None)
+    app.config["WARA_DB"] = str(db_path)
     an = Analyzer(db_path, tz=tz)
 
     def df():
@@ -53,6 +54,23 @@ def create_app(db_path: str | Path, tz: str = "Europe/Zurich") -> Flask:
             abort(404)
         return jsonify(res)
 
+    def label_stats() -> dict:
+        """Cheap progress numbers (no analysis) – returned after every save/delete."""
+        lab = training.labelled_frame(db_path)
+        recent = lab.tail(15).iloc[::-1]
+        return {
+            "n": int(len(lab)),
+            "min_labels": training.MIN_LABELS,
+            "min_class": training.MIN_CLASS,
+            "valence": {str(k): int(v) for k, v in lab["valence"].value_counts().items()},
+            "emotions": {e: int(sum(e in es for es in lab["emotions"])) for e in EMOTIONS},
+            "irony": int(lab["irony"].sum()) if len(lab) else 0,
+            # text is NaN for media messages (image, sticker) – must not crash the progress panel
+            "recent": [{"id": int(r.id), "text": r.text[:120] if isinstance(r.text, str) else "[Medien]",
+                        "emotions": r.emotions, "valence": int(r.valence)} for r in recent.itertuples()],
+            "metrics": training.load_metrics(db_path),
+        }
+
     @app.post("/api/train/label")
     def train_label():
         d = request.get_json(force=True)
@@ -62,29 +80,20 @@ def create_app(db_path: str | Path, tz: str = "Europe/Zurich") -> Flask:
         except KeyError:
             abort(404)
         get_sampler().mark_labelled(int(d["id"]))
-        return jsonify(res)
+        return jsonify({"label": res, "stats": label_stats()})
 
     @app.delete("/api/train/label/<int:mid>")
     def train_unlabel(mid):
         training.delete_label(db_path, mid)
-        return jsonify({"ok": True})
+        return jsonify({"stats": label_stats()})
 
     @app.get("/api/train/stats")
     def train_stats():
-        lab = training.labelled_frame(db_path)
-        recent = lab.tail(15).iloc[::-1]
-        return jsonify({
-            "n": int(len(lab)),
-            "min_labels": training.MIN_LABELS,
-            "min_class": training.MIN_CLASS,
-            "valence": {str(k): int(v) for k, v in lab["valence"].value_counts().items()},
-            "emotions": {e: int(sum(e in es for es in lab["emotions"])) for e in EMOTIONS},
-            "irony": int(lab["irony"].sum()) if len(lab) else 0,
-            "recent": [{"id": int(r.id), "text": (r.text or "")[:120], "emotions": r.emotions, "valence": int(r.valence)}
-                       for r in recent.itertuples()],
-            "metrics": training.load_metrics(db_path),
-            "persons": [{"id": p["id"], "name": p["name"]} for p in an.people(an.frame())],
-        })
+        return jsonify(label_stats())
+
+    @app.get("/api/train/persons")
+    def train_persons():
+        return jsonify([{"id": p["id"], "name": p["name"]} for p in an.people(an.frame())])
 
     @app.post("/api/train/fit")
     def train_fit():

@@ -21,7 +21,21 @@ const st = {
   irony: false,
   history: [],       // ids shown before (for "back")
   skipped: new Set(),
+  prefetch: null,    // promise of the next message, loaded while the user rates the current one
+  busy: false,       // true while saving/loading: input is ignored so a rating can never
+                     // land on the previous message (fast Enter presses)
 };
+
+/* run an action exclusively; key presses during it are dropped */
+async function exclusive(fn) {
+  if (st.busy) return;
+  st.busy = true;
+  document.body.classList.add("busy");
+  try { await fn(); } finally {
+    st.busy = false;
+    document.body.classList.remove("busy");
+  }
+}
 
 async function api(path, opts) {
   const r = await fetch("/api/train/" + path, opts);
@@ -31,15 +45,25 @@ async function api(path, opts) {
 const post = (path, body) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
 
 /* ---------------------------------------------------------------- loading */
-function filters() {
+function filters(extraExclude = []) {
   return new URLSearchParams({
     mode: $("#mode").value, emotion: $("#emotion").value, person: $("#person").value, side: $("#side").value,
-    exclude: [...st.skipped].slice(-200).join(","),
+    exclude: [...st.skipped].slice(-200).concat(extraExclude).join(","),
   });
 }
 
+function startPrefetch() {
+  const ex = st.current ? [st.current.message.id] : [];
+  st.prefetch = api("next?" + filters(ex)).catch(() => null);
+}
+
 async function loadNext() {
-  const d = await api("next?" + filters());
+  // use the prefetched message if there is one (instant), otherwise ask the server
+  let d = st.prefetch ? await st.prefetch : null;
+  st.prefetch = null;
+  if (!d || (!d.done && d.message && st.current && d.message.id === st.current.message.id)) {
+    d = await api("next?" + filters());
+  }
   if (d.done) {
     st.current = null;
     $("#convo").innerHTML = '<div class="done">Keine weiteren Nachrichten für diese Auswahl. 🎉</div>';
@@ -74,6 +98,7 @@ function show(d, pushHistory = true) {
   }).join("");
   renderSuggestion();
   renderControls();
+  startPrefetch();
 }
 
 function renderSuggestion() {
@@ -116,28 +141,45 @@ function setValence(v) {
   renderControls();
 }
 
-async function save() {
+const save = () => exclusive(async () => {
   if (!st.current) return;
   const id = st.current.message.id;
-  await post("label", { id, emotions: [...st.emotions], valence: st.valence, irony: st.irony });
-  refreshStats();
+  const res = await post("label", { id, emotions: [...st.emotions], valence: st.valence, irony: st.irony });
+  renderStats(res.stats);          // progress updates immediately from the save response
+  flash();
   await loadNext();
-}
+});
 
-async function skip() {
+const skip = () => exclusive(async () => {
   if (!st.current) return;
   st.skipped.add(st.current.message.id);
   await loadNext();
-}
+});
 
-async function back() {
+const back = () => exclusive(async () => {
   const id = st.history.pop();
   if (id != null) await loadMessage(id, false);
+});
+
+function flash() {
+  const el = $("#n-labels");
+  el.classList.remove("flash");
+  void el.offsetWidth;  // restart animation
+  el.classList.add("flash");
 }
 
 /* ------------------------------------------------------------ stats/model */
 async function refreshStats() {
-  const s = await api("stats");
+  renderStats(await api("stats"));
+}
+
+async function loadPersons() {
+  const persons = await api("persons");
+  $("#person").innerHTML = '<option value="">alle</option>'
+    + persons.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
+}
+
+function renderStats(s) {
   $("#n-labels").textContent = s.n.toLocaleString("de-CH");
   $("#progress-note").textContent = s.n < s.min_labels
     ? `Noch ${s.min_labels - s.n} bis zum ersten Training. Pro Emotion braucht das Modell mind. ${s.min_class} Beispiele.`
@@ -151,11 +193,8 @@ async function refreshStats() {
   $("#recent").innerHTML = s.recent.length ? s.recent.map((r) =>
     `<div data-id="${r.id}">${esc(r.text)} <em>· ${r.emotions.map((e) => EMO_LABEL[e].split(" ")[0]).join("") || "–"} ${VAL_LABEL[r.valence]}</em></div>`).join("")
     : '<span class="muted">noch nichts</span>';
-  $$("#recent div").forEach((d) => (d.onclick = () => loadMessage(Number(d.dataset.id))));
+  $$("#recent div").forEach((d) => (d.onclick = () => exclusive(() => loadMessage(Number(d.dataset.id)))));
   renderModel(s.metrics);
-  if ($("#person").options.length <= 1) {
-    $("#person").innerHTML += s.persons.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
-  }
 }
 
 function renderModel(m) {
@@ -190,6 +229,7 @@ document.addEventListener("keydown", (ev) => {
   if (ev.target.tagName === "SELECT" || ev.target.tagName === "INPUT" && ev.target.type !== "checkbox") return;
   if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
   const k = ev.key.toLowerCase();
+  if (st.busy) { ev.preventDefault(); return; }   // never apply input to a message that is being replaced
   if (k >= "1" && k <= "8") toggleEmotion(EMOTIONS[Number(k) - 1]);
   else if (k === "0") { st.emotions.clear(); renderControls(); }
   else if (k === "a") setValence(-1);
@@ -212,12 +252,13 @@ $("#btn-skip").onclick = skip;
 $("#btn-back").onclick = back;
 $("#btn-fit").onclick = fit;
 $("#emotion").innerHTML = EMOTIONS.map((e) => `<option value="${e}">${EMO_LABEL[e]}</option>`).join("");
-$("#mode").onchange = () => { $("#emotion-wrap").hidden = $("#mode").value !== "emotion"; loadNext(); };
-["#emotion", "#person", "#side"].forEach((s) => ($(s).onchange = loadNext));
+// a filter change makes the prefetched message stale
+$("#mode").onchange = () => { $("#emotion-wrap").hidden = $("#mode").value !== "emotion"; st.prefetch = null; exclusive(loadNext); };
+["#emotion", "#person", "#side"].forEach((s) => ($(s).onchange = () => { st.prefetch = null; exclusive(loadNext); }));
 
 (async () => {
   await refreshStats();
+  loadPersons();  // slower (runs the analysis), not needed for the first message
   const m = location.hash.match(/msg=(\d+)/);   // deep link from the analysis ("korrigieren")
-  if (m) await loadMessage(Number(m[1]), false);
-  else await loadNext();
+  await exclusive(() => (m ? loadMessage(Number(m[1]), false) : loadNext()));
 })().catch((e) => { $("#convo").innerHTML = `<div class="done">Fehler: ${esc(e.message)}</div>`; });

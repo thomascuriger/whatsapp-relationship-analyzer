@@ -47,3 +47,6 @@ button:disabled { opacity: .5; cursor: wait; }
 .recent div:hover { border-color: var(--border); }
 .recent em { font-style: normal; color: var(--text-secondary); }
 .done { padding: 40px; text-align: center; color: var(--text-secondary); }
+body.busy .actions button, body.busy .emo-buttons button { opacity: .6; }
+#n-labels.flash { animation: flash .6s ease-out; display: inline-block; }
+@keyframes flash { 0% { transform: scale(1.25); color: var(--accent); } 100% { transform: scale(1); } }
