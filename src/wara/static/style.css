@@ -133,3 +133,5 @@ footer { padding: 10px 24px 24px; }
 .examples .msg small { display: block; color: var(--text-secondary); font-size: 11px; }
 .train-link { color: var(--accent); text-decoration: none; border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px; }
 .examples .msg a { font-size: 11px; color: var(--accent); text-decoration: none; margin-left: 6px; }
+
+[hidden] { display: none !important; }
