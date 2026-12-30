@@ -1,0 +1,75 @@
+import json
+import zipfile
+
+from wara.importers import txt_export, wce_json
+from wara.sentiment import lexicon_score
+from wara.store import ME, Store
+
+IOS_DE = """[30.12.25, 21:14:03] Anna Muster: \u200eNachrichten und Anrufe sind Ende-zu-Ende-verschlüsselt.
+[30.12.25, 21:14:03] Anna Muster: Hoi!
+Zweite Zeile
+[30.12.25, 21:15:10] Thomas: Hallo 😊
+[30.12.25, 21:16:00] Anna Muster: \u200eBild weggelassen
+"""
+ANDROID_EN = """12/30/25, 9:14\u202fPM - Anna Muster: Hi
+12/30/25, 9:15 PM - Thomas: Hey
+12/31/25, 10:01 AM - Anna Muster: <Media omitted>
+"""
+
+
+def test_txt_ios_de():
+    msgs = txt_export.parse(IOS_DE)
+    assert len(msgs) == 4
+    assert msgs[1][2] == "Hoi!\nZweite Zeile"
+    assert msgs[1][0].hour == 21 and msgs[1][0].day == 30
+
+
+def test_txt_android_en_ampm():
+    msgs = txt_export.parse(ANDROID_EN.translate(txt_export.INVISIBLE))
+    assert msgs[0][0].hour == 21 and msgs[0][0].month == 12
+    assert msgs[2][0].hour == 10
+
+
+def test_txt_read_me_and_media(tmp_path):
+    p = tmp_path / "WhatsApp Chat - Anna Muster.zip"
+    with zipfile.ZipFile(p, "w") as z:
+        z.writestr("_chat.txt", IOS_DE)
+    out = list(txt_export.read([p], me_names=["Thomas"]))
+    assert [m.sender for m in out] == ["Anna Muster", ME, "Anna Muster"]
+    assert out[2].kind == "image"
+    assert not out[0].is_group
+
+
+def test_json_then_txt_dedupe(tmp_path):
+    ts = 1767125643  # 2025-12-30 21:14:03 Europe/Zurich
+    data = {
+        "41791234567@s.whatsapp.net": {"name": "Anna Muster", "messages": {
+            "1": {"from_me": False, "timestamp": ts * 1000, "data": "Hoi!\nZweite Zeile"},
+            "2": {"from_me": True, "timestamp": ts + 67, "data": "Hallo 😊"},
+            "3": {"from_me": False, "timestamp": ts + 117, "media": True, "mime": "image/jpeg"},
+            "4": {"from_me": False, "timestamp": ts, "meta": True, "data": "system"},
+        }},
+        "120363000000000001@g.us": {"name": "Gruppe", "messages": {
+            "1": {"from_me": False, "timestamp": ts, "data": "Hoi zäme", "sender": "Anna Muster"},
+            "2": {"from_me": False, "timestamp": ts, "data": "Hey", "sender": "+41 78 555 12 34"},
+        }},
+    }
+    jp = tmp_path / "result.json"
+    jp.write_text(json.dumps(data))
+    store = Store(tmp_path / "t.db")
+    assert store.add_messages(wce_json.read(jp)) == (5, 0)
+    # group sender resolved by name to the phone-number person, phone sender to digits
+    senders = {r[0] for r in store.db.execute("SELECT sender_id FROM messages WHERE chat_id LIKE 'group:%'")}
+    assert senders == {"41791234567", "41785551234"}
+    tp = tmp_path / "WhatsApp Chat - Anna Muster.txt"
+    tp.write_text(IOS_DE)
+    ins, dup = store.add_messages(txt_export.read([tp], me_names=["Thomas"]))
+    assert (ins, dup) == (0, 3)
+
+
+def test_lexicon():
+    assert lexicon_score("Mega schön gsi ❤️") > 0.2
+    assert lexicon_score("Das isch nöd guet") < 0
+    assert lexicon_score("Bin hässig 😡") < -0.2
+    assert lexicon_score("Wo bisch?") == 0
+    assert lexicon_score(None) == 0

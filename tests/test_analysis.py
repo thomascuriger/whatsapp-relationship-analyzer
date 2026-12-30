@@ -1,0 +1,40 @@
+import pytest
+
+from wara.analysis import Analyzer
+from wara.cli import main
+
+
+@pytest.fixture(scope="module")
+def analyzer(tmp_path_factory):
+    d = tmp_path_factory.mktemp("demo")
+    main(["demo", "--out", str(d)])
+    return Analyzer(d / "demo.db")
+
+
+def test_people_and_dedupe(analyzer):
+    df = analyzer.frame()
+    people = {p["name"]: p for p in analyzer.people(df)}
+    assert people["Lena Brunner"]["score"] == max(p["score"] for p in people.values())
+    assert people["Mama"]["init_me"] < 0.4          # mum starts most conversations
+    assert people["Simon Graf"]["total"] > 0        # iOS-only chat imported
+    assert people["Claudia Steiner"]["total"] == 0   # group-only person
+    # Nina exists on Android and iOS: the iOS copy must be fully deduplicated
+    import sqlite3
+    con = sqlite3.connect(analyzer.db_path)
+    assert con.execute("SELECT COUNT(*) FROM messages WHERE chat_id='41791110008' AND source='ios-txt'").fetchone()[0] == 0
+
+
+def test_mood_timeline_shows_conflict(analyzer):
+    df = analyzer.frame()
+    t = analyzer.mood_timeline(df, "41791110001", "M")
+    net = dict(zip(t["periods"], t["net"]))
+    assert net["2024-03"] < net["2023-06"] - 0.2     # conflict phase with Lena
+    marco = dict(zip(*[analyzer.mood_timeline(df, "41791110005", "M")[k] for k in ("periods", "pos")]))
+    assert marco["2023-12"] < 20                      # (almost) no contact during the falling-out
+
+
+def test_endpoints(analyzer):
+    df = analyzer.frame("2025-01-01", "2025-12-31")
+    assert analyzer.network(df)["nodes"][0]["id"] == "me"
+    assert analyzer.person(df, "41791110002")["heatmap"]
+    assert analyzer.timeline(df)["series"]

@@ -1,0 +1,41 @@
+# ------------------------------------------------------------------
+# PRIVATE DATA – never commit. Everything in data/ stays local.
+# ------------------------------------------------------------------
+data/*
+!data/README.md
+
+# Backups / databases / keys, wherever they end up
+*.crypt12
+*.crypt14
+*.crypt15
+*.db
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+msgstore*
+wa.db*
+ChatStorage*
+*encrypted_backup.key*
+key
+*.vcf
+WhatsApp Chat*.txt
+WhatsApp Chat*.zip
+_chat.txt
+result.json
+labels*.json
+*.model.pkl
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+.pytest_cache/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/

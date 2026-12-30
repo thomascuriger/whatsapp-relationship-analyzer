@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Training – WhatsApp Beziehungen</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/train.css">
+</head>
+<body class="viz-root">
+<header>
+  <div class="brand">
+    <h1>Training</h1>
+    <span class="muted">Nachrichten bewerten – fliesst in die Analyse ein</span>
+  </div>
+  <div class="filters">
+    <label>Auswahl
+      <select id="mode">
+        <option value="mixed">Gemischt (empfohlen)</option>
+        <option value="random">Zufällig</option>
+        <option value="uncertain">Unsichere Fälle</option>
+        <option value="emotion">Emotion prüfen</option>
+      </select>
+    </label>
+    <label id="emotion-wrap" hidden>Emotion <select id="emotion"></select></label>
+    <label>Person <select id="person"><option value="">alle</option></select></label>
+    <label>Von
+      <select id="side">
+        <option value="all">allen</option>
+        <option value="them">anderen</option>
+        <option value="me">mir</option>
+      </select>
+    </label>
+  </div>
+  <a class="back" href="/">← zur Analyse</a>
+</header>
+
+<main class="train-layout">
+  <section>
+    <div class="card convo-card">
+      <div class="card-head">
+        <h2 id="chat-title">…</h2>
+        <span class="muted" id="chat-meta"></span>
+        <label class="toggle"><input type="checkbox" id="show-suggestion"> Vorschlag zeigen <kbd>V</kbd></label>
+      </div>
+      <div id="convo" class="convo"></div>
+      <div id="suggestion" class="suggestion" hidden></div>
+    </div>
+
+    <div class="card">
+      <div class="label-row">
+        <h2>Emotionen <span class="muted">(mehrere möglich)</span></h2>
+        <div id="emo-buttons" class="emo-buttons"></div>
+      </div>
+      <div class="label-row">
+        <h2>Stimmung</h2>
+        <div class="seg big" id="valence">
+          <button data-v="-1"><kbd>A</kbd> negativ</button>
+          <button data-v="0"><kbd>S</kbd> neutral</button>
+          <button data-v="1"><kbd>D</kbd> positiv</button>
+        </div>
+        <span class="muted" id="valence-hint"></span>
+        <label class="toggle"><input type="checkbox" id="irony"> Ironie / Sarkasmus <kbd>I</kbd></label>
+      </div>
+      <div class="actions">
+        <button id="btn-back">← Zurück <kbd>Backspace</kbd></button>
+        <button id="btn-skip">Überspringen <kbd>→</kbd></button>
+        <button id="btn-save" class="primary">Speichern &amp; weiter <kbd>Enter</kbd></button>
+      </div>
+      <p class="muted small">Tipp: Neutrale Nachricht ohne Emotion → einfach <kbd>Enter</kbd>.
+        Emotionen mit <kbd>1</kbd>–<kbd>8</kbd>, <kbd>0</kbd> = keine. Ohne gewählte Stimmung wird sie aus den Emotionen abgeleitet.</p>
+    </div>
+  </section>
+
+  <aside>
+    <div class="card">
+      <h2>Fortschritt</h2>
+      <div class="big-number"><b id="n-labels">0</b> <span class="muted">bewertet</span></div>
+      <div id="progress-note" class="muted small"></div>
+      <div id="emo-progress" class="emo-progress"></div>
+    </div>
+    <div class="card">
+      <h2>Modell</h2>
+      <div id="model-status" class="muted small">Noch nicht trainiert.</div>
+      <button id="btn-fit" class="primary wide">Trainieren &amp; anwenden</button>
+      <div id="fit-result"></div>
+    </div>
+    <div class="card">
+      <h2>Zuletzt bewertet</h2>
+      <div id="recent" class="recent"></div>
+    </div>
+  </aside>
+</main>
+<script src="/static/train.js"></script>
+</body>
+</html>

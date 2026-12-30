@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wara"
+version = "0.1.0"
+description = "WhatsApp Relationship Analyzer – visualize your relationships from WhatsApp backups, locally in the browser"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "flask>=3.0",
+  "pandas>=2.0",
+  "scikit-learn>=1.3",
+]
+
+[project.optional-dependencies]
+# Whatsapp-Chat-Exporter: decrypts Android crypt15 backups and reads iOS backups
+export = ["whatsapp-chat-exporter[crypt15,ios_backup]"]
+# optional local multilingual sentiment model (large download, CPU is fine but slow)
+sentiment = ["transformers>=4.40", "torch"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+wara = "wara.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+wara = ["static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

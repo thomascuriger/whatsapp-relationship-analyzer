@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WhatsApp Beziehungen</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.1/dist/echarts.min.js"></script>
+</head>
+<body class="viz-root">
+<header>
+  <div class="brand">
+    <h1>WhatsApp Beziehungen</h1>
+    <span id="dbname" class="muted"></span>
+  </div>
+  <div class="filters">
+    <label>Von <input type="date" id="start"></label>
+    <label>Bis <input type="date" id="end"></label>
+    <div class="presets">
+      <button data-preset="all">Alles</button>
+      <button data-preset="365">12 Monate</button>
+      <button data-preset="90">3 Monate</button>
+    </div>
+  </div>
+  <div id="summary" class="summary"></div>
+  <a class="train-link" href="/train">🎯 Training</a>
+</header>
+
+<nav class="tabs">
+  <button data-tab="network" class="active">Netzwerk</button>
+  <button data-tab="overview">Übersicht</button>
+  <button data-tab="person">Person</button>
+</nav>
+
+<main>
+  <section id="tab-network" class="tab active">
+    <div class="network-layout">
+      <div class="card grow">
+        <div class="card-head">
+          <h2>Beziehungsnetz</h2>
+          <span class="muted">Grösse &amp; Linie = Beziehungsstärke (Volumen, gewichtet nach Aktualität) · gestrichelt = interagieren in Gruppen</span>
+          <div class="seg" id="net-color">
+            <span class="muted">Farbe:</span><button data-c="group" class="active">Hauptgruppe</button><button data-c="mood">Stimmung</button>
+          </div>
+        </div>
+        <div id="chart-network" class="chart tall"></div>
+      </div>
+      <aside class="card side" id="network-side">
+        <p class="muted">Person im Netz anklicken für Details.</p>
+      </aside>
+    </div>
+  </section>
+
+  <section id="tab-overview" class="tab">
+    <div class="grid2">
+      <div class="card">
+        <div class="card-head"><h2>Top-Kontakte</h2><span class="muted">Direktnachrichten, nach Beziehungsstärke</span></div>
+        <div id="chart-top" class="chart tall"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Verlauf</h2><span class="muted">Direktnachrichten pro Monat</span></div>
+        <div id="chart-timeline" class="chart tall"></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Alle Personen</h2><span class="muted">Spaltenkopf klicken zum Sortieren · Zeile klicken für Details</span></div>
+      <div class="table-wrap"><table id="people-table"></table></div>
+    </div>
+  </section>
+
+  <section id="tab-person" class="tab">
+    <div class="person-head">
+      <select id="person-select"></select>
+      <h2 id="person-name"></h2>
+    </div>
+    <div id="person-tiles" class="tiles"></div>
+    <div class="card">
+      <div class="card-head">
+        <h2>Beziehungsverlauf</h2>
+        <span class="muted">Balken: Anzahl Nachrichten pro Zeitraum, nach Stimmung (negativ nach unten) · Band: Netto-Stimmung, leer = kein Kontakt</span>
+        <div class="seg" id="mood-freq">
+          <button data-f="W">Woche</button><button data-f="M" class="active">Monat</button><button data-f="Q">Quartal</button>
+        </div>
+      </div>
+      <div id="chart-mood" class="chart"></div>
+      <div id="chart-moodband" class="chart band"></div>
+      <div class="card-head sub"><h2>Emotionen im Verlauf</h2><span class="muted">Anteil an den emotionalen Nachrichten pro Zeitraum (beide Seiten) · leer = zu wenig Daten</span></div>
+      <div id="chart-emotime" class="chart"></div>
+      <div class="muted" id="sentiment-note"></div>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <div class="card-head"><h2>Emotionsprofil</h2><span class="muted">% der Nachrichten mit dieser Emotion · Balken klicken für Beispiele</span></div>
+        <div id="chart-emoprofile" class="chart"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Beispiele</h2><span class="muted">So hat die Erkennung entschieden – zum Überprüfen</span></div>
+        <div id="emo-chips" class="chips"></div>
+        <div id="emo-examples" class="examples"></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Nachrichten pro Monat</h2><span class="legend-inline"><i class="sw s1"></i>Ich <i class="sw s2"></i><span id="lbl-them">Gegenüber</span></span></div>
+      <div id="chart-monthly" class="chart"></div>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <div class="card-head"><h2>Wann ihr schreibt</h2><span class="muted">Wochentag × Stunde</span></div>
+        <div id="chart-heatmap" class="chart"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Antwortzeiten</h2><span class="muted">Minuten · Median mit 25–75 %-Bereich</span></div>
+        <div id="chart-response" class="chart short"></div>
+        <div id="person-kinds"></div>
+      </div>
+    </div>
+    <div class="grid3">
+      <div class="card"><h2>Emojis – ich</h2><div id="emoji-me" class="chips"></div></div>
+      <div class="card"><h2>Emojis – <span class="them-name"></span></h2><div id="emoji-them" class="chips"></div></div>
+      <div class="card"><h2>Häufige Wörter</h2><div id="words" class="chips"></div></div>
+    </div>
+    <div class="card" id="person-groups-card"><h2>Gemeinsame Gruppen</h2><div id="person-groups" class="chips"></div></div>
+  </section>
+</main>
+
+<footer class="muted">Alle Daten bleiben lokal auf diesem Rechner. Nur die Chart-Bibliothek wird vom CDN geladen.</footer>
+<script src="/static/app.js"></script>
+</body>
+</html>
