@@ -16,7 +16,7 @@ const mins = (m) => {
 };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
-const state = { start: "", end: "", tab: "network", person: null, people: [], colorRank: {}, charts: {},
+const state = { start: "", end: "", tab: "network", person: null, people: [], allPeople: [], colorRank: {}, charts: {},
   moodFreq: "M", netColor: "group" };
 
 /* emotions: fixed categorical slots (validated default order), German labels */
@@ -52,7 +52,8 @@ window.addEventListener("resize", () => Object.values(state.charts).forEach((c) 
 window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => render());
 
 function qs(extra = {}) {
-  const p = new URLSearchParams({ start: state.start, end: state.end, ...extra });
+  const p = new URLSearchParams({ start: state.start, end: state.end });
+  for (const [k, v] of Object.entries(extra)) [v].flat().forEach((x) => p.append(k, x));
   return "?" + p.toString();
 }
 async function api(path, extra) {
@@ -206,23 +207,96 @@ async function renderOverview() {
   chart("chart-top").off("click");
   chart("chart-top").on("click", (p) => openPerson(top[p.dataIndex].id));
 
-  const ids = state.people.filter((p) => p.total > 0).slice(0, 8).map((p) => p.id);
-  const tl = await api("timeline", { ids: ids.join(",") });
+  renderTable();
+  await renderTimeline();
+}
+
+/* Timeline persons: null = top 8 of the current date range, otherwise the user's own selection.
+   Each line keeps its style slot (colour, then dash pattern) while other persons come and go. */
+const TL_TOP = 8;
+const TL_DASHES = ["solid", "dashed", "dotted"];
+const tl = { ids: null, slots: {}, request: 0, range: null };
+const timelineIds = () => tl.ids || state.people.filter((p) => p.total > 0).slice(0, TL_TOP).map((p) => p.id);
+
+function assignSlots(ids) {
+  const kept = {};
+  ids.forEach((id) => { if (id in tl.slots) kept[id] = tl.slots[id]; });
+  const used = new Set(Object.values(kept));
+  // persons with a palette colour of their own get it first, so it matches the other charts
+  const rank = (id) => state.colorRank[id] ?? Infinity;
+  ids.filter((id) => !(id in kept)).sort((a, b) => rank(a) - rank(b)).forEach((id) => {
+    let slot = rank(id) < SERIES().length && !used.has(rank(id)) ? rank(id) : 0;
+    while (used.has(slot)) slot++;
+    used.add(slot);
+    kept[id] = slot;
+  });
+  tl.slots = kept;
+}
+const slotColor = (id) => SERIES()[tl.slots[id] % SERIES().length];
+const slotDash = (id) => TL_DASHES[Math.floor(tl.slots[id] / SERIES().length) % TL_DASHES.length];
+
+function setTimelineIds(ids) {
+  tl.ids = ids;
+  renderTimeline();
+}
+
+function renderTimelineList() {
+  const q = $("#tl-search").value.trim().toLowerCase();
+  const chosen = new Set(timelineIds());
+  const hits = state.allPeople.filter((p) => p.total > 0 && p.name.toLowerCase().includes(q));
+  $("#tl-list").innerHTML = hits.map((p) => `<label><input type="checkbox" value="${esc(p.id)}" ${chosen.has(p.id) ? "checked" : ""}>` +
+    `<span class="name">${esc(p.name)}</span><span class="muted">${fmt(p.total)}</span></label>`).join("") || '<span class="muted">Niemand gefunden</span>';
+}
+
+function initTimelinePicker() {
+  const panel = $("#tl-panel"), button = $("#tl-open");
+  const toggle = (open) => {
+    panel.hidden = !open;
+    button.setAttribute("aria-expanded", open);
+    if (open) { $("#tl-search").value = ""; renderTimelineList(); $("#tl-search").focus(); }
+  };
+  button.onclick = () => toggle(panel.hidden);
+  document.addEventListener("click", (e) => { if (!panel.hidden && !e.target.closest("#tl-picker")) toggle(false); });
+  $("#tl-picker").onkeydown = (e) => { if (e.key === "Escape" && !panel.hidden) { toggle(false); button.focus(); } };
+  $("#tl-search").oninput = renderTimelineList;
+  $("#tl-list").onchange = (e) => {
+    const ids = timelineIds().filter((id) => id !== e.target.value);
+    setTimelineIds(e.target.checked ? [...ids, e.target.value] : ids);
+  };
+  $("#tl-top").onclick = () => { setTimelineIds(null); renderTimelineList(); };
+  $("#tl-clear").onclick = () => { setTimelineIds([]); renderTimelineList(); };
+}
+
+async function renderTimeline() {
+  const o = baseOpts();
+  const ids = timelineIds();
+  const request = ++tl.request;
+  assignSlots(ids);
+  const names = Object.fromEntries(state.allPeople.map((p) => [p.id, p.name]));
+  // ECharts identifies series by name: tell namesakes apart
+  const label = (id) => (ids.some((x) => x !== id && names[x] === names[id]) ? `${names[id]} (${id})` : names[id]);
+  $("#tl-chips").innerHTML = ids.map((id) => `<button class="chip btn" data-id="${esc(id)}" title="Aus dem Verlauf entfernen" aria-label="${esc(label(id))} aus dem Verlauf entfernen">` +
+    `<i class="line" style="border-top-color:${slotColor(id)};border-top-style:${slotDash(id)}"></i>${esc(label(id))} ×</button>`).join("") ||
+    '<span class="muted">Niemand ausgewählt – über «Personen wählen» hinzufügen.</span>';
+  $$("#tl-chips button").forEach((b) => (b.onclick = () => setTimelineIds(ids.filter((id) => id !== b.dataset.id))));
+
+  const data = ids.length ? await api("timeline", { id: ids }) : { months: [], series: [] };
+  if (request !== tl.request) return; // a newer selection is already on its way
+  const range = state.start + "|" + state.end;
+  const keepZoom = range === tl.range && ids.length > 0; // same period: only swap the lines
+  tl.range = ids.length ? range : null;
   chart("chart-timeline").setOption({
     textStyle: o.textStyle,
-    tooltip: { ...o.tooltip, trigger: "axis", order: "valueDesc" },
-    legend: { type: "scroll", top: 0, textStyle: { color: css("--text-secondary") }, icon: "roundRect" },
-    grid: { left: 8, right: 16, top: 34, bottom: 50, containLabel: true },
+    tooltip: { ...o.tooltip, trigger: "axis", order: "valueDesc", confine: true },
+    grid: { left: 8, right: 16, top: 16, bottom: 50, containLabel: true },
     dataZoom: [{ type: "inside" }, { type: "slider", height: 18, bottom: 8 }],
-    xAxis: axis({ type: "category", data: tl.months, boundaryGap: false, splitLine: { show: false } }),
+    xAxis: axis({ type: "category", data: data.months, boundaryGap: false, splitLine: { show: false } }),
     yAxis: axis({ type: "value" }),
-    series: tl.series.map((s) => ({
-      name: s.name, type: "line", data: s.data, smooth: 0.3, showSymbol: false, symbolSize: 8,
-      lineStyle: { width: 2 }, itemStyle: { color: personColor(s.id) }, emphasis: { focus: "series" },
+    series: data.series.map((s) => ({
+      id: s.id, name: label(s.id), type: "line", data: s.data, smooth: 0.3, showSymbol: false, symbolSize: 8,
+      lineStyle: { width: 2, type: slotDash(s.id) }, itemStyle: { color: slotColor(s.id) }, emphasis: { focus: "series" },
     })),
-  }, true);
-
-  renderTable();
+  }, keepZoom ? { replaceMerge: ["series"] } : true);
 }
 
 const COLUMNS = [
@@ -537,7 +611,8 @@ async function init() {
   // stable colour slots from the unfiltered ranking
   const all = await api("people");
   all.filter((p) => p.total > 0).forEach((p, i) => (state.colorRank[p.id] = i));
-  state.people = all;
+  state.people = state.allPeople = all;
+  initTimelinePicker();
   fillPersonSelect();
   // deep links: #overview, #person:<id>
   const h = decodeURIComponent(location.hash.slice(1));

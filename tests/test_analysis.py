@@ -2,6 +2,7 @@ import pytest
 
 from wara.analysis import Analyzer
 from wara.cli import main
+from wara.server import create_app
 
 
 @pytest.fixture(scope="module")
@@ -38,3 +39,15 @@ def test_endpoints(analyzer):
     assert analyzer.network(df)["nodes"][0]["id"] == "me"
     assert analyzer.person(df, "41791110002")["heatmap"]
     assert analyzer.timeline(df)["series"]
+
+
+def test_timeline_endpoint_takes_any_persons(analyzer):
+    client = create_app(analyzer.db_path).test_client()
+    ranked = [p["id"] for p in client.get("/api/people").json if p["total"] > 0]
+    chosen = [ranked[-1], ranked[0]]                 # least important person included
+    res = client.get("/api/timeline", query_string={"id": chosen}).json
+    assert [s["id"] for s in res["series"]] == chosen
+    assert all(sum(s["data"]) > 0 for s in res["series"])
+    # ids of TXT-only persons are display names and may contain commas
+    res = client.get("/api/timeline", query_string={"id": ["name:Muster, Anna"]}).json
+    assert [s["id"] for s in res["series"]] == ["name:Muster, Anna"]

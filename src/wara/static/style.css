@@ -134,4 +134,19 @@ footer { padding: 10px 24px 24px; }
 .train-link { color: var(--accent); text-decoration: none; border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px; }
 .examples .msg a { font-size: 11px; color: var(--accent); text-decoration: none; margin-left: 6px; }
 
+.picker { position: relative; margin-left: auto; }
+.picker-panel {
+  position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; width: 280px; padding: 10px;
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 6px 24px rgb(0 0 0 / .18);
+}
+.picker-panel input[type="search"] { width: 100%; }
+.picker-list { max-height: 320px; overflow-y: auto; margin: 8px 0; }
+.picker-list label { display: flex; gap: 8px; align-items: center; padding: 4px; border-radius: 6px; cursor: pointer; }
+.picker-list label:hover { background: var(--surface-0); }
+.picker-list .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker-actions { display: flex; gap: 6px; }
+#tl-chips { margin: 8px 0; }
+#tl-chips .chip { display: inline-flex; align-items: center; gap: 6px; }
+#tl-chips .line { width: 18px; border-top: 3px solid; }
+
 [hidden] { display: none !important; }

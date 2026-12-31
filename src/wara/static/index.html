@@ -58,7 +58,17 @@
         <div id="chart-top" class="chart tall"></div>
       </div>
       <div class="card">
-        <div class="card-head"><h2>Verlauf</h2><span class="muted">Direktnachrichten pro Monat</span></div>
+        <div class="card-head"><h2>Verlauf</h2><span class="muted">Direktnachrichten pro Monat</span>
+          <div class="picker" id="tl-picker">
+            <button id="tl-open" aria-expanded="false" aria-controls="tl-panel">Personen wählen</button>
+            <div id="tl-panel" class="picker-panel" hidden>
+              <input type="search" id="tl-search" placeholder="Name suchen …" aria-label="Person suchen">
+              <div id="tl-list" class="picker-list"></div>
+              <div class="picker-actions"><button id="tl-top">Top 8</button><button id="tl-clear">Auswahl leeren</button></div>
+            </div>
+          </div>
+        </div>
+        <div id="tl-chips" class="chips"></div>
         <div id="chart-timeline" class="chart tall"></div>
       </div>
     </div>

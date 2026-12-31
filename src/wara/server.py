@@ -121,7 +121,7 @@ def create_app(db_path: str | Path, tz: str = "Europe/Zurich") -> Flask:
 
     @app.get("/api/timeline")
     def timeline():
-        ids = [i for i in request.args.get("ids", "").split(",") if i]
+        ids = [i for i in request.args.getlist("id") if i]  # repeated: ids like "name:A, B" contain commas
         return jsonify(an.timeline(df(), top=int(request.args.get("top", 8)), ids=ids or None))
 
     @app.get("/api/person/<pid>")

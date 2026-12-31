@@ -82,7 +82,8 @@ sentiment.py (optional transformer)┘
   dataset so "no contact" shows as a gap.
 - Colours follow the dataviz palette: me = series-1, counterpart = series-2, mood = diverging
   red–gray–blue, emotions = slots 1–8 in `EMOTIONS` order (a "semantic" order failed the
-  validator). Timeline colours keyed to the unfiltered ranking.
+  validator). Timeline: any persons selectable; style slots (colour,
+  then dash pattern) prefer the unfiltered ranking and stay fixed while the selection changes.
 
 ## Open points
 - WCE JSON format assumed from WCE 0.12.x – verify against real exports (`wce_json.py`).
