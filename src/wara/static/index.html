@@ -58,7 +58,8 @@
         <div id="chart-top" class="chart tall"></div>
       </div>
       <div class="card">
-        <div class="card-head"><h2>Verlauf</h2><span class="muted">Direktnachrichten pro Monat</span>
+        <div class="card-head"><h2>Verlauf</h2><span class="muted">Direktnachrichten · Kurve anklicken, um den Chat zu lesen</span>
+          <div class="seg" id="tl-freq"><button data-f="W">Woche</button><button data-f="M" class="active">Monat</button></div>
           <div class="picker" id="tl-picker">
             <button id="tl-open" aria-expanded="false" aria-controls="tl-panel">Personen wählen</button>
             <div id="tl-panel" class="picker-panel" hidden>
@@ -87,7 +88,7 @@
     <div class="card">
       <div class="card-head">
         <h2>Beziehungsverlauf</h2>
-        <span class="muted">Balken: Anzahl Nachrichten pro Zeitraum, nach Stimmung (negativ nach unten) · Band: Netto-Stimmung, leer = kein Kontakt</span>
+        <span class="muted">Balken: Anzahl Nachrichten pro Zeitraum, nach Stimmung (negativ nach unten) · Band: Netto-Stimmung, leer = kein Kontakt · anklicken, um den Chat zu lesen</span>
         <div class="seg" id="mood-freq">
           <button data-f="W">Woche</button><button data-f="M" class="active">Monat</button><button data-f="Q">Quartal</button>
         </div>
@@ -132,6 +133,20 @@
     <div class="card" id="person-groups-card"><h2>Gemeinsame Gruppen</h2><div id="person-groups" class="chips"></div></div>
   </section>
 </main>
+
+<dialog id="ask" class="ask" aria-labelledby="ask-text">
+  <p id="ask-text"></p>
+  <label id="ask-who">Person <select id="ask-person"></select></label>
+  <div class="ask-actions"><button id="ask-no">Nein</button><button id="ask-yes" class="primary" autofocus>Ja</button></div>
+</dialog>
+
+<dialog id="viewer" class="viewer" aria-labelledby="viewer-title">
+  <div class="viewer-head">
+    <h2 id="viewer-title"></h2><span id="viewer-meta" class="muted"></span>
+    <button id="viewer-close" aria-label="Schliessen">✕</button>
+  </div>
+  <div id="viewer-log" class="chatlog" tabindex="0"></div>
+</dialog>
 
 <footer class="muted">Alle Daten bleiben lokal auf diesem Rechner. Nur die Chart-Bibliothek wird vom CDN geladen.</footer>
 <script src="/static/app.js"></script>

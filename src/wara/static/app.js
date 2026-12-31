@@ -215,7 +215,7 @@ async function renderOverview() {
    Each line keeps its style slot (colour, then dash pattern) while other persons come and go. */
 const TL_TOP = 8;
 const TL_DASHES = ["solid", "dashed", "dotted"];
-const tl = { ids: null, slots: {}, request: 0, range: null };
+const tl = { ids: null, slots: {}, request: 0, range: null, freq: "M" };
 const timelineIds = () => tl.ids || state.people.filter((p) => p.total > 0).slice(0, TL_TOP).map((p) => p.id);
 
 function assignSlots(ids) {
@@ -280,9 +280,9 @@ async function renderTimeline() {
     '<span class="muted">Niemand ausgewählt – über «Personen wählen» hinzufügen.</span>';
   $$("#tl-chips button").forEach((b) => (b.onclick = () => setTimelineIds(ids.filter((id) => id !== b.dataset.id))));
 
-  const data = ids.length ? await api("timeline", { id: ids }) : { months: [], series: [] };
+  const data = ids.length ? await api("timeline", { id: ids, freq: tl.freq }) : { periods: [], series: [] };
   if (request !== tl.request) return; // a newer selection is already on its way
-  const range = state.start + "|" + state.end;
+  const range = [state.start, state.end, tl.freq].join("|");
   const keepZoom = range === tl.range && ids.length > 0; // same period: only swap the lines
   tl.range = ids.length ? range : null;
   chart("chart-timeline").setOption({
@@ -290,13 +290,118 @@ async function renderTimeline() {
     tooltip: { ...o.tooltip, trigger: "axis", order: "valueDesc", confine: true },
     grid: { left: 8, right: 16, top: 16, bottom: 50, containLabel: true },
     dataZoom: [{ type: "inside" }, { type: "slider", height: 18, bottom: 8 }],
-    xAxis: axis({ type: "category", data: data.months, boundaryGap: false, splitLine: { show: false } }),
+    xAxis: axis({ type: "category", data: data.periods, boundaryGap: false, splitLine: { show: false } }),
     yAxis: axis({ type: "value" }),
     series: data.series.map((s) => ({
       id: s.id, name: label(s.id), type: "line", data: s.data, smooth: 0.3, showSymbol: false, symbolSize: 8,
       lineStyle: { width: 2, type: slotDash(s.id) }, itemStyle: { color: slotColor(s.id) }, emphasis: { focus: "series" },
     })),
   }, keepZoom ? { replaceMerge: ["series"] } : true);
+  onPeriodClick("chart-timeline", (i, y, c) => {
+    const near = data.series.map((s) => ({ id: s.id, name: label(s.id), count: s.data[i], dist: curveDistance(c, s.data, i, y) }))
+      .filter((s) => s.count > 0 && s.dist <= CURVE_HIT_PX).sort((a, b) => a.dist - b.dist);
+    return { freq: tl.freq, period: data.periods[i], persons: near };
+  });
+}
+
+/* -------------------------------------------- click on a period -> read the chat */
+const CURVE_HIT_PX = 14;
+const KIND = { image: "📷 Bild", video: "🎬 Video", audio: "🎤 Sprachnachricht", sticker: "Sticker", document: "📄 Dokument", media: "Medien" };
+
+/* Distance in pixels between a click and the curve around period i. Lines are thin and have no symbols,
+   so ECharts' own click events hardly ever hit; on steep parts the vertical distance alone would be misleading. */
+function curveDistance(c, values, i, p) {
+  const points = [i - 1, i, i + 1].filter((k) => values[k] != null).map((k) => c.convertToPixel({ gridIndex: 0 }, [k, values[k]]));
+  let best = Infinity;
+  points.forEach(([x1, y1], k) => {
+    const [x2, y2] = points[k + 1] || [x1, y1];
+    const dx = x2 - x1, dy = y2 - y1;
+    const t = Math.max(0, Math.min(1, ((p.x - x1) * dx + (p.y - y1) * dy) / (dx * dx + dy * dy || 1)));
+    best = Math.min(best, Math.hypot(p.x - x1 - t * dx, p.y - y1 - t * dy));
+  });
+  return best;
+}
+
+/* pick(index, pixel, chart) -> { freq, period, persons: [{ id, name, count }] } */
+const periodPickers = {};
+function onPeriodClick(id, pick) {
+  const c = chart(id);
+  const first = !(id in periodPickers);
+  periodPickers[id] = pick;
+  if (!first) return;
+  const target = (e) => {
+    const p = { x: e.offsetX, y: e.offsetY };
+    if (!c.containPixel({ gridIndex: 0 }, [p.x, p.y])) return null;
+    const i = c.convertFromPixel({ gridIndex: 0 }, [p.x, p.y])[0];
+    const hit = periodPickers[id](i, p, c);
+    return hit.period && hit.persons.length ? hit : null;
+  };
+  c.getZr().on("click", (e) => { const hit = target(e); if (hit) askForChat(hit); });
+  c.getZr().on("mousemove", (e) => { if (target(e)) c.getZr().setCursorStyle("pointer"); });
+}
+
+function periodText(freq, period) {
+  const d = (iso, opts) => new Date(iso + "T12:00:00").toLocaleDateString("de-CH", opts);
+  if (freq === "Q") return `${period.slice(-1)}. Quartal ${period.slice(0, 4)}`;
+  if (freq === "M") return d(period + "-01", { month: "long", year: "numeric" });
+  const day = { day: "numeric", month: "long", year: "numeric" };
+  return `Woche vom ${d(period, day)} bis ${d(addDays(period, 6), day)}`;
+}
+
+function askForChat({ freq, period, persons }) {
+  const dialog = $("#ask"), select = $("#ask-person");
+  const chosen = () => persons[select.selectedIndex];
+  const text = () => {
+    const p = chosen();
+    $("#ask-text").innerHTML = `${p.count === 1 ? "Die Nachricht" : `Die ${fmt(p.count)} Nachrichten`} mit <b>${esc(p.name)}</b> laden?<br><span class="muted">${esc(periodText(freq, period))}</span>`;
+  };
+  select.innerHTML = persons.map((p) => `<option>${esc(p.name)}</option>`).join("");
+  $("#ask-who").hidden = persons.length < 2; // curves lie on top of each other
+  select.onchange = text;
+  text();
+  $("#ask-no").onclick = () => dialog.close();
+  $("#ask-yes").onclick = () => { dialog.close(); openViewer(chosen(), freq, period); };
+  dialog.showModal();
+}
+
+let viewerRequest = 0;
+async function openViewer(person, freq, period) {
+  const dialog = $("#viewer"), log = $("#viewer-log");
+  const request = ++viewerRequest;
+  $("#viewer-title").textContent = person.name;
+  $("#viewer-meta").textContent = periodText(freq, period);
+  log.innerHTML = '<span class="muted">Nachrichten werden geladen …</span>';
+  dialog.showModal();
+  let html;
+  try {
+    const d = await api("messages", { id: person.id, freq, period });
+    let day = null;
+    html = d.messages.map((m) => {
+      const head = m.date === day ? "" : `<div class="day">${new Date(m.date + "T12:00:00").toLocaleDateString("de-CH", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</div>`;
+      day = m.date;
+      const media = m.kind === "text" ? "" : esc(KIND[m.kind] || m.kind);
+      const body = [media, m.text && esc(m.text)].filter(Boolean).join("\n");
+      return `${head}<div class="line${m.from_me ? " me" : ""}${m.text ? "" : " media"}">${body}<time>${m.time}</time></div>`;
+    }).join("") || '<span class="muted">Keine Nachrichten in diesem Zeitraum.</span>';
+    if (request === viewerRequest) $("#viewer-meta").textContent = `${periodText(freq, period)} · ${fmt(d.messages.length)} Nachrichten`;
+  } catch (e) {
+    html = `<span class="muted">Die Nachrichten konnten nicht geladen werden (${esc(e.message)}).</span>`;
+  }
+  if (request !== viewerRequest) return; // closed or another chat opened meanwhile
+  log.innerHTML = html;
+  log.scrollTop = 0;
+  log.focus();
+}
+
+function initViewer() {
+  $("#viewer-close").onclick = () => $("#viewer").close();
+  $("#viewer").addEventListener("close", () => { viewerRequest++; $("#viewer-log").innerHTML = ""; });
+  $$("dialog").forEach((d) => d.addEventListener("click", (e) => { if (e.target === d) d.close(); })); // backdrop
+  $$("#tl-freq button").forEach((b) => (b.onclick = () => {
+    tl.freq = b.dataset.f;
+    $$("#tl-freq button").forEach((x) => x.classList.toggle("active", x === b));
+    renderTimeline();
+  }));
 }
 
 const COLUMNS = [
@@ -396,6 +501,9 @@ async function renderPerson() {
       { name: first, type: "bar", stack: "s", data: m.them, itemStyle: { color: css("--series-2"), borderRadius: [4, 4, 0, 0], borderColor: css("--surface-1"), borderWidth: 1 } },
     ],
   }, true);
+
+  onPeriodClick("chart-monthly", (i) => ({ freq: "M", period: m.months[i],
+    persons: [{ id: d.id, name: d.name, count: (m.me[i] || 0) + (m.them[i] || 0) }].filter((p) => p.count) }));
 
   const days = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
   const hm = d.heatmap || [];
@@ -511,6 +619,9 @@ async function renderMood(first) {
       itemStyle: { color: emoColor(e), borderColor: css("--surface-1"), borderWidth: 0.5 }, emphasis: { focus: "series" },
     })),
   }, true);
+  const person = { id: state.person, name: $("#person-name").textContent };
+  ["chart-mood", "chart-moodband", "chart-emotime"].forEach((id) => onPeriodClick(id, (i) => ({ freq: t.freq, period: periods[i],
+    persons: [{ ...person, count: (t.pos[i] || 0) + (t.neu[i] || 0) + (t.neg[i] || 0) }].filter((p) => p.count) })));
   // all grids use the same fixed left offset, so the x positions match; link zoom + hover
   echarts.connect([chart("chart-mood"), chart("chart-moodband"), chart("chart-emotime")]);
 }
@@ -613,6 +724,7 @@ async function init() {
   all.filter((p) => p.total > 0).forEach((p, i) => (state.colorRank[p.id] = i));
   state.people = state.allPeople = all;
   initTimelinePicker();
+  initViewer();
   fillPersonSelect();
   // deep links: #overview, #person:<id>
   const h = decodeURIComponent(location.hash.slice(1));

@@ -1,3 +1,5 @@
+from datetime import date
+
 import pytest
 
 from wara.analysis import Analyzer
@@ -10,6 +12,11 @@ def analyzer(tmp_path_factory):
     d = tmp_path_factory.mktemp("demo")
     main(["demo", "--out", str(d)])
     return Analyzer(d / "demo.db")
+
+
+@pytest.fixture(scope="module")
+def client(analyzer):
+    return create_app(analyzer.db_path).test_client()
 
 
 def test_people_and_dedupe(analyzer):
@@ -41,8 +48,7 @@ def test_endpoints(analyzer):
     assert analyzer.timeline(df)["series"]
 
 
-def test_timeline_endpoint_takes_any_persons(analyzer):
-    client = create_app(analyzer.db_path).test_client()
+def test_timeline_endpoint_takes_any_persons(client):
     ranked = [p["id"] for p in client.get("/api/people").json if p["total"] > 0]
     chosen = [ranked[-1], ranked[0]]                 # least important person included
     res = client.get("/api/timeline", query_string={"id": chosen}).json
@@ -51,3 +57,22 @@ def test_timeline_endpoint_takes_any_persons(analyzer):
     # ids of TXT-only persons are display names and may contain commas
     res = client.get("/api/timeline", query_string={"id": ["name:Muster, Anna"]}).json
     assert [s["id"] for s in res["series"]] == ["name:Muster, Anna"]
+
+
+@pytest.mark.parametrize("freq", ["W", "M", "Q"])
+def test_messages_match_the_charts(client, freq):
+    pid = "41791110001"
+    mood = client.get(f"/api/mood/{pid}", query_string={"freq": freq}).json
+    i = len(mood["periods"]) // 2
+    query = {"id": pid, "freq": freq, "period": mood["periods"][i]}
+    msgs = client.get("/api/messages", query_string=query).json["messages"]
+    assert len(msgs) == mood["pos"][i] + mood["neu"][i] + mood["neg"][i] > 0
+    assert [m["date"] + m["time"] for m in msgs] == sorted(m["date"] + m["time"] for m in msgs)
+    assert client.get("/api/messages", query_string={**query, "period": "x"}).status_code == 400
+    assert client.get("/api/messages", query_string={**query, "id": "x"}).status_code == 404
+
+
+def test_weeks_start_on_monday(analyzer):
+    t = analyzer.timeline(analyzer.frame(), ids=["41791110001"], freq="W")
+    assert {date.fromisoformat(p).weekday() for p in t["periods"]} == {0}
+    assert sum(t["series"][0]["data"]) == sum(analyzer.timeline(analyzer.frame(), ids=["41791110001"])["series"][0]["data"])

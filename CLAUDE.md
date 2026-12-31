@@ -94,6 +94,8 @@ sentiment.py (optional transformer)┘
 - Relationship score = Σ 0.5^(age_days/120) over direct messages + 0.15 × group messages.
 - Net mood = (pos − neg)/n, thresholds ±0.2, ≥ 3 messages per period; timelines span the whole
   dataset so "no contact" shows as a gap.
+- Clicking a period in the timeline or a person's charts opens the direct chat (`onPeriodClick` ->
+  `/api/messages`). Weeks are Monday-Sunday = pandas `W-SUN` (`FREQS`; `W-MON` would *end* on Monday).
 - Colours follow the dataviz palette: me = series-1, counterpart = series-2, mood = diverging
   red–gray–blue, emotions = slots 1–8 in `EMOTIONS` order (a "semantic" order failed the
   validator). Timeline: any persons selectable; style slots (colour,

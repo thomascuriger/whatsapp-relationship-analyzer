@@ -13,6 +13,7 @@ Visualize your relationships from your own WhatsApp history – locally, in the 
 * **Person view**: long-term relationship timeline (contact volume per week/month/quarter split
   into positive/neutral/negative, plus a mood band where gaps mean "no contact"), activity
   heatmap, response times, media types, emojis, frequent words, shared groups.
+* **Chat viewer**: click a week or month in a chart to read the messages of that period.
 
 Everything runs on your machine. The server binds to `127.0.0.1`; only the chart library
 (ECharts) is loaded from a CDN. The user interface is in German.

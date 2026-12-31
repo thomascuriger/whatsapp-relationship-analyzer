@@ -40,6 +40,15 @@ mer mir ned scho grad au und oder no
 """.split())
 
 
+# UI key -> pandas period. "W-SUN" = weeks *ending* on Sunday, i.e. Monday to Sunday.
+FREQS = {"W": "W-SUN", "M": "M", "Q": "Q"}
+
+
+def period_label(p: pd.Period) -> str:
+    """'2024-03-04' (first day of the week), '2024-03' or '2024Q1'; pd.Period(label, freq) reverses it."""
+    return p.start_time.strftime("%Y-%m-%d") if p.freqstr.startswith("W") else str(p)
+
+
 class Analyzer:
     def __init__(self, db_path: str | Path, tz: str = "Europe/Zurich"):
         self.db_path = Path(db_path)
@@ -264,23 +273,37 @@ class Analyzer:
         return {"nodes": nodes, "links": links,
                 "categories": [{"name": c} for c in categories] + [{"name": "Ich"}]}
 
-    def timeline(self, df: pd.DataFrame, top: int = 8, ids: list[str] | None = None) -> dict:
+    def timeline(self, df: pd.DataFrame, top: int = 8, ids: list[str] | None = None,
+                 freq: str = "M") -> dict:
+        freq = FREQS.get(freq, "M")
         direct = df[~df["is_group"]]
         if direct.empty:
-            return {"months": [], "series": []}
+            return {"periods": [], "series": []}
         if not ids:
             ids = [p["id"] for p in self.people(df) if p["total"] > 0][:top]
         naive = direct["dt"].dt.tz_localize(None)
-        months = pd.period_range(naive.min().to_period("M"), naive.max().to_period("M"), freq="M")
+        periods = pd.period_range(naive.min().to_period(freq), naive.max().to_period(freq), freq=freq)
         sub = direct[direct["chat_id"].isin(ids)]
-        counts = (sub.assign(m=sub["dt"].dt.tz_localize(None).dt.to_period("M"))
+        counts = (sub.assign(m=sub["dt"].dt.tz_localize(None).dt.to_period(freq))
                   .groupby(["chat_id", "m"]).size())
         series = []
         for pid in ids:
             vals = counts.get(pid, pd.Series(dtype=int)) if pid in counts.index.get_level_values(0) else pd.Series(dtype=int)
             series.append({"id": pid, "name": self.name(pid),
-                           "data": [int(vals.get(m, 0)) for m in months]})
-        return {"months": [str(m) for m in months], "series": series}
+                           "data": [int(vals.get(p, 0)) for p in periods]})
+        return {"periods": [period_label(p) for p in periods], "series": series}
+
+    # ----------------------------------------------------------------- messages
+    def messages(self, df: pd.DataFrame, pid: str, period: str, freq: str = "M") -> dict:
+        """The direct chat with a person in one period of a chart. ValueError if the period is invalid."""
+        p = pd.Period(period, freq=FREQS.get(freq, "M"))
+        chat = df[(df["chat_id"] == pid) & ~df["is_group"]]
+        local = chat["dt"].dt.tz_localize(None)
+        chat = chat[(local >= p.start_time) & (local < (p + 1).start_time)]
+        return {"id": pid, "name": self.name(pid), "messages": [
+            {"date": r.dt.strftime("%Y-%m-%d"), "time": r.dt.strftime("%H:%M"), "from_me": bool(r.from_me),
+             "kind": r.kind, "text": r.text if isinstance(r.text, str) else None}  # media: NaN
+            for r in chat[["dt", "from_me", "kind", "text"]].itertuples(index=False)]}
 
     # --------------------------------------------------------------- mood timeline
     def mood_timeline(self, df: pd.DataFrame, pid: str, freq: str = "M") -> dict:
@@ -289,7 +312,7 @@ class Analyzer:
         The period axis spans the whole (filtered) dataset, not just this chat, so phases
         without any contact show up as gaps.
         """
-        freq = {"W": "W-MON", "M": "M", "Q": "Q"}.get(freq, "M")
+        freq = FREQS.get(freq, "M")
         if df.empty:
             return {"periods": []}
         naive_all = df["dt"].dt.tz_localize(None)
@@ -310,10 +333,9 @@ class Analyzer:
                 return round(float(frame.loc[p, "mean"]), 3)
             return None
 
-        label = (lambda p: p.start_time.strftime("%Y-%m-%d")) if freq.startswith("W") else str
         return {
             "freq": freq[0],
-            "periods": [label(p) for p in periods],
+            "periods": [period_label(p) for p in periods],
             "pos": [int(cnt.get((p, 1), 0)) for p in periods],
             "neu": [int(cnt.get((p, 0), 0)) for p in periods],
             "neg": [int(cnt.get((p, -1), 0)) for p in periods],

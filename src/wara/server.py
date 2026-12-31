@@ -124,7 +124,18 @@ def create_app(db_path: str | Path, tz: str = "Europe/Zurich") -> Flask:
     @app.get("/api/timeline")
     def timeline():
         ids = [i for i in request.args.getlist("id") if i]  # repeated: ids like "name:A, B" contain commas
-        return jsonify(an.timeline(df(), top=int(request.args.get("top", 8)), ids=ids or None))
+        return jsonify(an.timeline(df(), top=int(request.args.get("top", 8)), ids=ids or None,
+                                   freq=request.args.get("freq", "M")))
+
+    @app.get("/api/messages")
+    def messages():
+        a = request.args
+        if a.get("id") not in an.persons:
+            abort(404)
+        try:
+            return jsonify(an.messages(df(), a["id"], a.get("period", ""), freq=a.get("freq", "M")))
+        except ValueError:
+            abort(400)
 
     @app.get("/api/person/<pid>")
     def person(pid):
