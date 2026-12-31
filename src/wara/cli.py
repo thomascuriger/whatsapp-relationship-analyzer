@@ -86,6 +86,7 @@ def cmd_train(args) -> None:
     from . import training
 
     if args.fit:
+        Store(args.db).close()  # brings databases of older versions up to date
         m = training.fit_and_apply(args.db)
         if not m.get("ok"):
             sys.exit(m["reason"])

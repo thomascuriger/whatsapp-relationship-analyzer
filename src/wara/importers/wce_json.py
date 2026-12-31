@@ -25,7 +25,7 @@ import json
 from pathlib import Path
 from typing import Iterator
 
-from ..store import ME, RawMessage
+from ..store import ME, RawMessage, br_to_newline
 
 
 def _kind(msg: dict) -> str:
@@ -101,7 +101,7 @@ def read(path: str | Path, source: str | None = None) -> Iterator[RawMessage]:
                     sender_name=sender_name,
                     ts=ts,
                     kind=kind,
-                    text=text if isinstance(text, str) else None,
+                    text=br_to_newline(text) if isinstance(text, str) else None,
                     source=src,
                     ext_id=str(m["key_id"]) if m.get("key_id") else None,
                 )

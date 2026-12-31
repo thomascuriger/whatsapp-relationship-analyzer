@@ -129,7 +129,7 @@ footer { padding: 10px 24px 24px; }
 .chip.btn.active { border-color: var(--accent); }
 .examples { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; font-size: 13px; }
 .examples h3 { font-size: 12px; font-weight: 500; color: var(--text-secondary); margin: 0 0 6px; }
-.examples .msg { border-left: 3px solid var(--border); padding: 4px 8px; margin-bottom: 6px; }
+.examples .msg { white-space: pre-line; border-left: 3px solid var(--border); padding: 4px 8px; margin-bottom: 6px; }
 .examples .msg small { display: block; color: var(--text-secondary); font-size: 11px; }
 .train-link { color: var(--accent); text-decoration: none; border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px; }
 .examples .msg a { font-size: 11px; color: var(--accent); text-decoration: none; margin-left: 6px; }

@@ -73,6 +73,15 @@ class RawMessage:
     ext_id: str | None = None  # WhatsApp's message id (same on all devices)
 
 
+def br_to_newline(text: str) -> str:
+    """WCE writes line breaks as "<br>" (iOS) or " <br>" (Android)."""
+    return re.sub(r" *<br>", "\n", text)
+
+
+def text_hash(text: str) -> str:
+    return hashlib.sha1(text.encode()).hexdigest()[:12]
+
+
 def phone_digits(s: str) -> str | None:
     """'41791234567@s.whatsapp.net' / '+41 79 123 45 67' -> '41791234567'."""
     if not s:
@@ -96,6 +105,8 @@ class Store:
             # older database: rows get their id when an import matches them by dedupe key
             self.db.execute("ALTER TABLE messages ADD COLUMN ext_id TEXT")
         self.db.execute("CREATE INDEX IF NOT EXISTS idx_msg_ext ON messages(chat_id, ext_id)")
+        if self.db.execute("PRAGMA user_version").fetchone()[0] < 1:
+            self._migrate_line_breaks()
         self.aliases: dict[str, str] = {}
         self.name_overrides: dict[str, str] = {}
         ap = Path(aliases_path) if aliases_path else self.path.parent / "aliases.json"
@@ -104,6 +115,22 @@ class Store:
             self.aliases = cfg.get("aliases", {})
             self.name_overrides = cfg.get("names", {})
         self._name_index: dict[str, str] | None = None
+
+    def _migrate_line_breaks(self) -> None:
+        """Up to 1.0.0 "<br>" stayed in the text. The text is part of the dedupe key, which labels refer to."""
+        has_labels = self.db.execute("SELECT 1 FROM sqlite_master WHERE name='labels'").fetchone()
+        with self.db:  # all or nothing
+            rows = self.db.execute("SELECT id, text, dedupe FROM messages WHERE text LIKE '%<br>%'").fetchall()
+            for mid, text, old in rows:
+                text = br_to_newline(text).strip()
+                base, n = old.rsplit("#", 1)
+                base, n = f"{base.rsplit('|', 1)[0]}|{text_hash(text)}", int(n)
+                while self.db.execute("SELECT 1 FROM messages WHERE dedupe=?", (f"{base}#{n}",)).fetchone():
+                    n += 1
+                self.db.execute("UPDATE messages SET text=?, dedupe=? WHERE id=?", (text or None, f"{base}#{n}", mid))
+                if has_labels:
+                    self.db.execute("UPDATE labels SET dedupe=? WHERE dedupe=?", (f"{base}#{n}", old))
+            self.db.execute("PRAGMA user_version=1")
 
     # ------------------------------------------------------------------ meta
     def get_meta(self, key: str, default=None):
@@ -182,7 +209,7 @@ class Store:
                 sender_id = self.resolve_person(m.sender, m.sender_name)
             text = (m.text or "").strip()
             cls = "t" if m.kind == "text" else "m"
-            base = f"{chat_id}|{sender_id}|{m.ts // 60}|{cls}|{hashlib.sha1(text.encode()).hexdigest()[:12]}"
+            base = f"{chat_id}|{sender_id}|{m.ts // 60}|{cls}|{text_hash(text)}"
             while True:
                 occurrences[base] += 1
                 key = f"{base}#{occurrences[base]}"

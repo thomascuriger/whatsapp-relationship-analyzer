@@ -1,6 +1,7 @@
 import json
 import zipfile
 
+from wara import training
 from wara.importers import txt_export, wce_json
 from wara.sentiment import lexicon_score
 from wara.store import ME, RawMessage, Store
@@ -116,3 +117,32 @@ def test_group_before_direct_chat_resolves_sender_and_is_idempotent(tmp_path):
     assert store.add_messages(wce_json.read(jp)) == (2, 0)
     assert {r[0] for r in store.db.execute("SELECT sender_id FROM messages")} == {"41791234567"}
     assert store.add_messages(wce_json.read(jp)) == (0, 2)
+
+
+def test_line_breaks_are_converted(tmp_path):
+    def export(kind, text):
+        msg = {"from_me": True, "timestamp": 1700000000, "data": text}
+        jp = tmp_path / f"{kind}.json"
+        jp.write_text(json.dumps({"41791234567@s.whatsapp.net": {"name": "Anna", "type": kind, "messages": {"1": msg}}}),
+                      encoding="utf-8")
+        return wce_json.read(jp)
+
+    store = Store(tmp_path / "t.db")
+    assert store.add_messages(export("ios", "Hoi<br><br>zäme")) == (1, 0)
+    assert store.add_messages(export("android", "Hoi <br> <br>zäme")) == (0, 1)
+    assert store.db.execute("SELECT text FROM messages").fetchall() == [("Hoi\n\nzäme",)]
+
+
+def test_line_break_migration_keeps_labels(tmp_path):
+    db = tmp_path / "t.db"
+    store = Store(db)
+    old = [_group_msg("ios", "Anna|#1", "Hoi<br>zäme", "A1"), _group_msg("ios", "Anna|#1", "Hoi<br>zäme", "A2")]
+    store.add_messages(old)
+    store.db.execute("PRAGMA user_version=0")        # database written by 1.0.0
+    store.close()
+    training.save_label(db, 2, ["freude"], 1)
+    store = Store(db)
+    assert {t for (t,) in store.db.execute("SELECT text FROM messages")} == {"Hoi\nzäme"}
+    assert list(training.labelled_frame(db)["id"]) == [2]
+    new = [_group_msg("ios", "Anna|#1", "Hoi\nzäme", "A1"), _group_msg("ios", "Anna|#1", "Hoi\nzäme", "A2")]
+    assert store.add_messages(new) == (0, 2)

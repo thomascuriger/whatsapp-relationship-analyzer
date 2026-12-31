@@ -9,11 +9,13 @@ from flask import Flask, abort, jsonify, request, send_from_directory
 from . import training
 from .analysis import Analyzer
 from .lexicon import EMOTIONS
+from .store import Store
 
 STATIC = Path(__file__).parent / "static"
 
 
 def create_app(db_path: str | Path, tz: str = "Europe/Zurich") -> Flask:
+    Store(db_path).close()  # brings databases of older versions up to date
     app = Flask(__name__, static_folder=None)
     app.config["WARA_DB"] = str(db_path)
     an = Analyzer(db_path, tz=tz)

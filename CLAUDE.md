@@ -89,8 +89,8 @@ sentiment.py (optional transformer)┘
   then dash pattern) prefer the unfiltered ranking and stay fixed while the selection changes.
 
 ## Open points
-- Real WCE 0.14.0 exports (Android crypt15 + encrypted iOS) import correctly; line breaks arrive as
-  `<br>` in message texts and are not converted yet.
+- Real WCE 0.14.0 exports (Android crypt15 + encrypted iOS) import correctly. WCE writes line breaks as
+  `<br>`: the importer converts them, `Store` migrates older DBs (`PRAGMA user_version`) incl. label keys.
 - Transformer sentiment implemented but untested. No LLM for now (decided); if ever, local
   (Ollama) or Claude API only with explicit consent.
 - Irony flag is stored but unused by the model.
