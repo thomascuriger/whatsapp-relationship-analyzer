@@ -51,7 +51,10 @@ sentiment.py (optional transformer)┘
   TXT names are resolved against known persons → JSON must be imported before TXT (CLI sorts).
   `data/aliases.json` forces merges/renames (e.g. TXT group ↔ JSON group).
 - Dedupe key = chat|sender|minute|text-or-media|sha1(text)[:12]#occurrence (minute: Android TXT
-  has no seconds). Times stored UTC; TXT local times converted with `--tz` (Europe/Zurich).
+  has no seconds). WhatsApp's message id (`ext_id`, WCE `key_id`) takes precedence: real Android
+  and iOS exports differ in text details and group senders (number vs. name). Databases older
+  than `ext_id`: re-import all JSON into a fresh DB. Direct chats are read before groups so that
+  group senders known by name resolve to the phone number regardless of chat order. Times stored UTC; TXT local times converted with `--tz` (Europe/Zurich).
 
 **Lexicon (Swiss German)** – tune by adding cases to `tests/test_lexicon.py` first
 - Normalize ä→ae, ö→oe, ü→ue and collapse repeated letters. *Not* ä→a/e: "schön" became

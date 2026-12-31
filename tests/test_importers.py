@@ -3,7 +3,7 @@ import zipfile
 
 from wara.importers import txt_export, wce_json
 from wara.sentiment import lexicon_score
-from wara.store import ME, Store
+from wara.store import ME, RawMessage, Store
 
 IOS_DE = """[30.12.25, 21:14:03] Anna Muster: \u200eNachrichten und Anrufe sind Ende-zu-Ende-verschlüsselt.
 [30.12.25, 21:14:03] Anna Muster: Hoi!
@@ -73,3 +73,46 @@ def test_lexicon():
     assert lexicon_score("Bin hässig 😡") < -0.2
     assert lexicon_score("Wo bisch?") == 0
     assert lexicon_score(None) == 0
+
+
+def _group_msg(source, sender, text, ext_id, ts=1700000000):
+    return RawMessage(chat_key="123@g.us", chat_name="Team", is_group=True, sender=sender, sender_name=None,
+                      ts=ts, kind="text", text=text, source=source, ext_id=ext_id)
+
+
+def test_message_id_dedupes_across_phones(tmp_path):
+    store = Store(tmp_path / "t.db")
+    assert store.add_messages([_group_msg("ios", "Anna", "Hoi<br>zäme", "A1"), _group_msg("ios", "Anna", "ok", "A2")]) == (2, 0)
+    # Android knows the sender by number and formats the text differently; "ok" from B1 is a second message
+    android = [_group_msg("android", "41791234567", "Hoi zäme", "A1"), _group_msg("android", "Anna", "ok", "B1")]
+    assert store.add_messages(android) == (1, 1)
+    assert store.add_messages(android) == (0, 2)
+    # one phone reusing an id for another message: keep both
+    assert store.add_messages([_group_msg("ios", "Anna", "anders", "A1", ts=1700009999)]) == (1, 0)
+    assert not store.db.execute("SELECT 1 FROM persons WHERE id='41791234567'").fetchone()
+
+
+def test_message_ids_are_added_to_older_database(tmp_path):
+    store = Store(tmp_path / "t.db")
+    store.add_messages([_group_msg("ios", "Anna", "Hoi", None)])
+    store.db.execute("DROP INDEX idx_msg_ext")
+    store.db.execute("ALTER TABLE messages DROP COLUMN ext_id")
+    store.db.commit()
+    store.close()
+    store = Store(tmp_path / "t.db")
+    assert store.add_messages([_group_msg("ios", "Anna", "Hoi", "A1")]) == (0, 1)
+    assert store.add_messages([_group_msg("android", "41791234567", "Hoi", "A1")]) == (0, 1)
+
+
+def test_group_before_direct_chat_resolves_sender_and_is_idempotent(tmp_path):
+    msg = {"from_me": False, "timestamp": 1700000000, "data": "Hoi"}
+    data = {
+        "123@g.us": {"name": "Team", "type": "ios", "messages": {"1": {**msg, "sender": "Anna Muster", "key_id": "G1"}}},
+        "41791234567@s.whatsapp.net": {"name": "Anna Muster", "type": "ios", "messages": {"2": {**msg, "key_id": "D1"}}},
+    }
+    jp = tmp_path / "result.json"
+    jp.write_text(json.dumps(data), encoding="utf-8")
+    store = Store(tmp_path / "t.db")
+    assert store.add_messages(wce_json.read(jp)) == (2, 0)
+    assert {r[0] for r in store.db.execute("SELECT sender_id FROM messages")} == {"41791234567"}
+    assert store.add_messages(wce_json.read(jp)) == (0, 2)

@@ -68,7 +68,8 @@ def read(path: str | Path, source: str | None = None) -> Iterator[RawMessage]:
     files = sorted(path.glob("*.json")) if path.is_dir() else [path]
     for f in files:
         data = json.loads(f.read_text(encoding="utf-8"))
-        for chat_key, chat in _iter_chats(data, f.stem):
+        # direct chats first: they link names to phone numbers, which group senders are resolved with
+        for chat_key, chat in sorted(_iter_chats(data, f.stem), key=lambda c: c[0].endswith("@g.us")):
             is_group = chat_key.endswith("@g.us")
             if chat_key.endswith("@broadcast") or chat_key.startswith("status"):
                 continue  # status updates / broadcast lists are not conversations
@@ -102,4 +103,5 @@ def read(path: str | Path, source: str | None = None) -> Iterator[RawMessage]:
                     kind=kind,
                     text=text if isinstance(text, str) else None,
                     source=src,
+                    ext_id=str(m["key_id"]) if m.get("key_id") else None,
                 )

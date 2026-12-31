@@ -16,6 +16,10 @@ Deduplication
 Every message gets a ``dedupe`` key built from chat, sender, timestamp rounded to the
 minute (TXT exports have no seconds), a text/media class and a hash of the text. The same
 message imported from Android and iOS (or JSON and TXT) is therefore stored only once.
+
+JSON exports also carry WhatsApp's own message id (``ext_id``), which is identical on every
+phone. It takes precedence: exports of the same message can differ in text details and in how
+group senders are identified (phone number on Android, display name on iOS).
 """
 
 from __future__ import annotations
@@ -44,7 +48,8 @@ CREATE TABLE IF NOT EXISTS messages(
   kind TEXT NOT NULL,           -- text|image|video|audio|sticker|document|media|other
   text TEXT,
   source TEXT,                  -- which import produced it (android/ios/txt/demo...)
-  dedupe TEXT NOT NULL UNIQUE);
+  dedupe TEXT NOT NULL UNIQUE,
+  ext_id TEXT);                 -- WhatsApp's message id, if the source has one
 CREATE INDEX IF NOT EXISTS idx_msg_chat_ts ON messages(chat_id, ts);
 CREATE INDEX IF NOT EXISTS idx_msg_sender ON messages(sender_id);
 """
@@ -65,6 +70,7 @@ class RawMessage:
     kind: str
     text: str | None
     source: str
+    ext_id: str | None = None  # WhatsApp's message id (same on all devices)
 
 
 def phone_digits(s: str) -> str | None:
@@ -86,6 +92,10 @@ class Store:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(self.path)
         self.db.executescript(SCHEMA)
+        if "ext_id" not in {r[1] for r in self.db.execute("PRAGMA table_info(messages)")}:
+            # older database: rows get their id when an import matches them by dedupe key
+            self.db.execute("ALTER TABLE messages ADD COLUMN ext_id TEXT")
+        self.db.execute("CREATE INDEX IF NOT EXISTS idx_msg_ext ON messages(chat_id, ext_id)")
         self.aliases: dict[str, str] = {}
         self.name_overrides: dict[str, str] = {}
         ap = Path(aliases_path) if aliases_path else self.path.parent / "aliases.json"
@@ -157,6 +167,13 @@ class Store:
                     (chat_id, name, int(m.is_group)),
                 )
                 chat_cache[ck] = chat_id
+            # Same message from another phone. Checked before resolving the sender, so that duplicates
+            # don't create persons without messages. Only across sources: a phone rarely reuses an id.
+            if m.ext_id and self.db.execute(
+                    "SELECT 1 FROM messages WHERE chat_id=? AND ext_id=? AND source!=?",
+                    (chat_id, m.ext_id, m.source)).fetchone():
+                skipped += 1
+                continue
             if m.sender == ME:
                 sender_id = ME
             elif not m.is_group:
@@ -166,17 +183,24 @@ class Store:
             text = (m.text or "").strip()
             cls = "t" if m.kind == "text" else "m"
             base = f"{chat_id}|{sender_id}|{m.ts // 60}|{cls}|{hashlib.sha1(text.encode()).hexdigest()[:12]}"
-            occurrences[base] += 1
-            key = f"{base}#{occurrences[base]}"
-            cur = self.db.execute(
-                "INSERT OR IGNORE INTO messages(chat_id,sender_id,ts,kind,text,source,dedupe) "
-                "VALUES(?,?,?,?,?,?,?)",
-                (chat_id, sender_id, int(m.ts), m.kind, text or None, m.source, key),
-            )
-            if cur.rowcount:
-                inserted += 1
-            else:
+            while True:
+                occurrences[base] += 1
+                key = f"{base}#{occurrences[base]}"
+                cur = self.db.execute(
+                    "INSERT OR IGNORE INTO messages(chat_id,sender_id,ts,kind,text,source,dedupe,ext_id) "
+                    "VALUES(?,?,?,?,?,?,?,?)",
+                    (chat_id, sender_id, int(m.ts), m.kind, text or None, m.source, key, m.ext_id),
+                )
+                if cur.rowcount:
+                    inserted += 1
+                    break
+                known = self.db.execute("SELECT ext_id FROM messages WHERE dedupe=?", (key,)).fetchone()[0]
+                if m.ext_id and known and known != m.ext_id:
+                    continue  # same text in the same minute, but another message: next occurrence
+                if m.ext_id:
+                    self.db.execute("UPDATE messages SET ext_id=? WHERE dedupe=?", (m.ext_id, key))
                 skipped += 1
+                break
         self.db.commit()
         return inserted, skipped
 
