@@ -30,6 +30,7 @@ import re
 import sqlite3
 from collections import Counter
 from dataclasses import dataclass
+from itertools import chain, groupby, islice
 from pathlib import Path
 
 ME = "me"
@@ -104,7 +105,8 @@ class Store:
         if "ext_id" not in {r[1] for r in self.db.execute("PRAGMA table_info(messages)")}:
             # older database: rows get their id when an import matches them by dedupe key
             self.db.execute("ALTER TABLE messages ADD COLUMN ext_id TEXT")
-        self.db.execute("CREATE INDEX IF NOT EXISTS idx_msg_ext ON messages(chat_id, ext_id)")
+        self.db.execute("DROP INDEX IF EXISTS idx_msg_ext")  # 1.0.x: (chat_id, ext_id)
+        self.db.execute("CREATE INDEX IF NOT EXISTS idx_msg_ext_id ON messages(ext_id)")
         if self.db.execute("PRAGMA user_version").fetchone()[0] < 1:
             self._migrate_line_breaks()
         self.aliases: dict[str, str] = {}
@@ -172,12 +174,33 @@ class Store:
         return pid
 
     # --------------------------------------------------------------- import
+    def _known_as(self, head: list[RawMessage]) -> str | None:
+        """Id of the direct chat that already holds these messages.
+
+        WhatsApp moves chats from phone numbers to anonymous ids ("@lid"), so in a newer backup
+        a known chat can have another key. Three messages, because broadcasts share ids.
+        """
+        if len(head) < 3 or head[0].is_group or not all(m.ext_id for m in head):
+            return None
+        chats = [{r[0] for r in self.db.execute(
+            "SELECT chat_id FROM messages WHERE ext_id=? AND ts=? AND chat_id NOT LIKE 'group:%'",
+            (m.ext_id, int(m.ts)))} for m in head]
+        common = set.intersection(*chats)
+        return common.pop() if len(common) == 1 else None
+
+    def _with_known_chats(self, msgs, chat_cache: dict):
+        for (key, is_group), chat in groupby(msgs, key=lambda m: (m.chat_key, m.is_group)):
+            head = list(islice(chat, 3))
+            if (known := self._known_as(head)) is not None:
+                chat_cache.setdefault((key, is_group), known)
+            yield from chain(head, chat)
+
     def add_messages(self, msgs) -> tuple[int, int]:
         """Insert RawMessages; returns (inserted, skipped_as_duplicate)."""
         inserted = skipped = 0
         occurrences: Counter[str] = Counter()
         chat_cache: dict[tuple[str, bool], str] = {}
-        for m in msgs:
+        for m in self._with_known_chats(msgs, chat_cache):
             ck = (m.chat_key, m.is_group)
             chat_id = chat_cache.get(ck)
             if chat_id is None:
@@ -194,11 +217,12 @@ class Store:
                     (chat_id, name, int(m.is_group)),
                 )
                 chat_cache[ck] = chat_id
-            # Same message from another phone. Checked before resolving the sender, so that duplicates
-            # don't create persons without messages. Only across sources: a phone rarely reuses an id.
+            # Same message from another phone or an earlier backup, even if it was edited or the sender
+            # was renamed since. Checked before resolving the sender, so that duplicates don't create
+            # persons without messages. Same source: also compare the time, a phone can reuse an id.
             if m.ext_id and self.db.execute(
-                    "SELECT 1 FROM messages WHERE chat_id=? AND ext_id=? AND source!=?",
-                    (chat_id, m.ext_id, m.source)).fetchone():
+                    "SELECT 1 FROM messages WHERE chat_id=? AND ext_id=? AND (source!=? OR ts=?)",
+                    (chat_id, m.ext_id, m.source, int(m.ts))).fetchone():
                 skipped += 1
                 continue
             if m.sender == ME:

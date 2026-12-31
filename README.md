@@ -165,6 +165,16 @@ wtsexporter -i -b "$HOME/Library/Application Support/MobileSync/Backup/<UDID>" -
 cd ../../..
 ```
 
+**Later: add new messages.** Create a new backup as in step 2, then run:
+
+```bash
+wara update-ios --serve
+```
+
+It finds the newest backup, asks for its password, imports only what is new and deletes the
+unencrypted temporary files. It temporarily needs as much disk space as your WhatsApp media.
+This also works for the first import, instead of steps 3 and 4 and the import below.
+
 ### Single chats, any phone
 
 WhatsApp → chat → *Export chat* (without media). Put the `.txt` / `.zip` files into `data/raw/txt/`.

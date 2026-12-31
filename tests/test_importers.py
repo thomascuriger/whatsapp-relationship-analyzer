@@ -96,7 +96,7 @@ def test_message_id_dedupes_across_phones(tmp_path):
 def test_message_ids_are_added_to_older_database(tmp_path):
     store = Store(tmp_path / "t.db")
     store.add_messages([_group_msg("ios", "Anna", "Hoi", None)])
-    store.db.execute("DROP INDEX idx_msg_ext")
+    store.db.execute("DROP INDEX idx_msg_ext_id")
     store.db.execute("ALTER TABLE messages DROP COLUMN ext_id")
     store.db.commit()
     store.close()

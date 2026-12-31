@@ -20,6 +20,7 @@ Public repo – the users' chats never are.
 python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 .venv/bin/wara demo --serve                 # fictional data -> data/demo/demo.db, UI on :8765
 .venv/bin/wara import <json|txt|zip|dir>... [--me "Name"] [--db data/wara.db]
+.venv/bin/wara update-ios [--serve]         # newest local iPhone backup -> import (ios_backup.py)
 .venv/bin/wara serve [--db ...]             # no auto-reload: restart after Python changes
 .venv/bin/wara train [--fit]                # labelling app on /train, or train headless
 .venv/bin/wara labels export|import data/labels.json
@@ -55,6 +56,11 @@ sentiment.py (optional transformer)┘
   and iOS exports differ in text details and group senders (number vs. name). Databases older
   than `ext_id`: re-import all JSON into a fresh DB. Direct chats are read before groups so that
   group senders known by name resolve to the phone number regardless of chat order. Times stored UTC; TXT local times converted with `--tz` (Europe/Zurich).
+
+- Newer backups of the same phone: `ext_id` + time identifies a message even if it was edited or the
+  contact renamed; direct chats that moved to an `@lid` key are recognized by their first messages.
+- WCE skips extraction if its media folder exists and silently reuses the old chats → always
+  convert into an empty folder (`update-ios` uses a temporary one and deletes it).
 
 **Lexicon (Swiss German)** – tune by adding cases to `tests/test_lexicon.py` first
 - Normalize ä→ae, ö→oe, ü→ue and collapse repeated letters. *Not* ä→a/e: "schön" became

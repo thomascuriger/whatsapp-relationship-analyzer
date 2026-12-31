@@ -32,6 +32,20 @@ def cmd_import(args) -> None:
     store.close()
 
 
+def cmd_update_ios(args) -> None:
+    from . import ios_backup
+
+    try:
+        ins, skip = ios_backup.update(args.db, args.backup)
+    except ios_backup.BackupError as e:
+        sys.exit(str(e))
+    print(f"{ins} new messages, {skip} already known. Database: {args.db}")
+    if args.serve:
+        cmd_serve(args)
+    else:
+        print("If `wara serve` is running, restart it to see the new messages.")
+
+
 def cmd_demo(args) -> None:
     from . import demo
 
@@ -129,6 +143,14 @@ def main(argv=None) -> None:
     p.add_argument("--me", nargs="*", help="your name(s) as they appear in TXT exports (remembered)")
     p.add_argument("--source", help="label for this source, e.g. android / ios")
     p.set_defaults(func=cmd_import)
+
+    p = sub.add_parser("update-ios", help="find the newest local iPhone backup and import new messages")
+    p.add_argument("--db", default=DEFAULT_DB)
+    p.add_argument("--backup", help="backup folder, if not the newest one in the default location")
+    p.add_argument("--serve", action="store_true", help="start the web UI afterwards")
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--no-browser", action="store_true")
+    p.set_defaults(func=cmd_update_ios)
 
     p = sub.add_parser("demo", help="generate fictional demo data and import it")
     p.add_argument("--out", default="data/demo")
