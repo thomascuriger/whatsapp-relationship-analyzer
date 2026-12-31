@@ -17,7 +17,7 @@ def test_people_and_dedupe(analyzer):
     people = {p["name"]: p for p in analyzer.people(df)}
     assert people["Lena Brunner"]["score"] == max(p["score"] for p in people.values())
     assert people["Mama"]["init_me"] < 0.4          # mum starts most conversations
-    assert people["Simon Graf"]["total"] > 0        # iOS-only chat imported
+    assert people["Simon Graf"]["total"] > 0         # iOS-only chat imported
     assert people["Claudia Steiner"]["total"] == 0   # group-only person
     # Nina exists on Android and iOS: the iOS copy must be fully deduplicated
     import sqlite3

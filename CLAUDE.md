@@ -89,9 +89,10 @@ sentiment.py (optional transformer)┘
   then dash pattern) prefer the unfiltered ranking and stay fixed while the selection changes.
 
 ## Open points
-- WCE JSON format assumed from WCE 0.12.x – verify against real exports (`wce_json.py`).
+- Real WCE 0.14.0 exports (Android crypt15 + encrypted iOS) import correctly; line breaks arrive as
+  `<br>` in message texts and are not converted yet.
 - Transformer sentiment implemented but untested. No LLM for now (decided); if ever, local
   (Ollama) or Claude API only with explicit consent.
 - Irony flag is stored but unused by the model.
 - Ideas: media gallery, reactions, mood relative to personal baseline, static HTML report,
-  vendoring ECharts. License not chosen yet.
+  vendoring ECharts.
