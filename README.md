@@ -24,6 +24,8 @@ Everything runs on your machine. The server binds to `127.0.0.1`; only the chart
 |---|---|---|
 | ![Relationship network](docs/network.png) | ![Relationship timeline of one person](docs/person.png) | ![Rating messages](docs/train.png) |
 
+![Chat viewer opened from the timeline](docs/viewer.png)
+
 *All screenshots show generated, fictional demo data.*
 
 ## Install

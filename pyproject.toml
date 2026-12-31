@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "wara"
-version = "1.0.1"
+version = "1.1.0"
 description = "WhatsApp Relationship Analyzer – visualize your relationships from WhatsApp backups, locally in the browser"
 readme = "README.md"
 license = "MIT"
