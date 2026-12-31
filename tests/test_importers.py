@@ -55,14 +55,14 @@ def test_json_then_txt_dedupe(tmp_path):
         }},
     }
     jp = tmp_path / "result.json"
-    jp.write_text(json.dumps(data))
+    jp.write_text(json.dumps(data), encoding="utf-8")
     store = Store(tmp_path / "t.db")
     assert store.add_messages(wce_json.read(jp)) == (5, 0)
     # group sender resolved by name to the phone-number person, phone sender to digits
     senders = {r[0] for r in store.db.execute("SELECT sender_id FROM messages WHERE chat_id LIKE 'group:%'")}
     assert senders == {"41791234567", "41785551234"}
     tp = tmp_path / "WhatsApp Chat - Anna Muster.txt"
-    tp.write_text(IOS_DE)
+    tp.write_text(IOS_DE, encoding="utf-8")
     ins, dup = store.add_messages(txt_export.read([tp], me_names=["Thomas"]))
     assert (ins, dup) == (0, 3)
 
