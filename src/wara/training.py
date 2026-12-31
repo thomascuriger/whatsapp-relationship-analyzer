@@ -265,8 +265,11 @@ def fit_and_apply(db_path, folds: int = 5) -> dict:
     def new_vec():
         return TfidfVectorizer(analyzer="char_wb", ngram_range=(2, 5), min_df=1, sublinear_tf=True, max_features=60000)
 
+    # scikit-learn 1.10 replaced C by alpha = 1/C
+    strength = {"alpha": 0.5} if "alpha" in LogisticRegression().get_params() else {"C": 2.0}
+
     def new_clf():
-        return LogisticRegression(max_iter=2000, class_weight="balanced", C=2.0)
+        return LogisticRegression(max_iter=2000, class_weight="balanced", **strength)
 
     def cv_predict(y, stratify=True):
         """Out-of-fold predictions (vectorizer fitted per fold -> no leakage)."""
