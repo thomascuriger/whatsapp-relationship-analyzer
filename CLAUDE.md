@@ -15,6 +15,11 @@ Public repo – the users' chats never are.
 - Demo data (`wara demo`) is fictional and generated on demand – use it for all development
   and screenshots; never put real messages in tests, docs or commits.
 
+## Releases
+- Release only when CI is green. Exception (decided 2026-12-31 for v1.0.1): a job that never started
+  because GitHub had no free runner does not block a release, if the same OS passed with another
+  Python version. A test that ran and failed always blocks.
+
 ## Commands
 ```bash
 python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
